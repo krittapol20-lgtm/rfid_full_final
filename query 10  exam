@@ -1,0 +1,113 @@
+1. ดึงรายชื่อผู้ใช้ รถ และเลข Serial RFID (Join 3 ตาราง)
+โจทย์: อยากรู้ว่า "นายกฤตพล" มีรถทะเบียนอะไร และใช้ RFID เลข Serial Number อะไรบ้าง?
+
+SELECT u.first_name, u.last_name, c.license_plate, cr.serial_number
+FROM user u
+JOIN car c ON u.id_citizen = c.id_citizen
+JOIN register r ON c.license_plate = r.license_plate
+JOIN connect_rfid cr ON r.id_register = cr.id_verification
+WHERE u.first_name = 'กฤตพล';
+
+2. หาด่านที่เก็บเงินได้แพงที่สุด (Subquery)
+โจทย์: แสดงชื่อด่านที่มีค่าธรรมเนียม (amount) เท่ากับค่าธรรมเนียมที่สูงที่สุดในระบบ
+
+SELECT gate_name, amount
+FROM toll_gate
+WHERE amount = (
+    SELECT MAX(amount) 
+    FROM toll_gate
+);
+
+3. ตรวจสอบการเติมเงิน 300 บาทแรก (Left Join + WHERE)
+โจทย์: แสดงรายชื่อผู้ใช้ที่เชื่อมบัญชีธนาคารแล้ว แต่ยอดเงินใน Wallet ยังไม่ถึง 300 บาท (โจทย์ข้อ 9)
+
+SELECT u.first_name, w.id_wallet, w.balance
+FROM user u
+JOIN wallet w ON u.id_citizen = w.id_citizen
+LEFT JOIN link_bank_to_wallet lb ON w.id_wallet = lb.id_wallet
+WHERE w.balance < 300 OR lb.status = 'inactive';
+
+4. สรุปจำนวนงานของเจ้าหน้าที่แต่ละคน (Group By + Count)
+โจทย์: อยากรู้ว่าเจ้าหน้าที่แต่ละคน (Officer) ทำรายการ "ตรวจสอบการชำระเงิน" (payment_verification) ไปคนละกี่รายการ?
+
+SELECT o.first_name, o.role, COUNT(pv.id_verification) AS total_verify
+FROM officer o
+JOIN payment_verification pv ON o.id_officer = pv.id_officer
+GROUP BY o.id_officer, o.first_name, o.role;
+
+5. รายงานสรุปยอดรวมรายได้ของแต่ละด่าน (Sum + Group By + Order By)
+โจทย์: แสดงชื่อด่านและยอดรวมเงินที่เก็บได้ทั้งหมด โดยเรียงจากด่านที่เก็บเงินได้มากที่สุดไปน้อยที่สุด
+
+SELECT tg.gate_name, SUM(tt.amount) AS total_revenue
+FROM toll_gate tg
+JOIN toll_transaction tt ON tg.id_toll_gate = tt.id_toll_gate
+GROUP BY tg.gate_name
+ORDER BY total_revenue DESC;
+
+6. รวมรายชื่อผู้ใช้และยอดรวมทั้งหมดในระบบ (Union)
+โจทย์: แสดงรายชื่อผู้ใช้ทุกคนในระบบ และบรรทัดสุดท้ายให้แสดงคำว่า "Total Users" พร้อมจำนวนคนทั้งหมด
+
+SELECT first_name AS Name_Info
+FROM user
+
+UNION
+
+SELECT CONCAT('Total Users: ', COUNT(*))
+FROM user;
+
+7. ตรวจสอบรถที่ผ่านด่านโดยใช้ตัวคูณราคาตามประเภทรถ (Complex Join)
+โจทย์: แสดงเลขทะเบียนรถ, ประเภทรถ, และยอดเงินที่จ่ายจริง (ยอดด่าน * ตัวคูณรถ) สำหรับการวิ่งผ่านด่านทุกครั้ง
+
+SELECT c.license_plate, vt.type_name, (tg.amount * vt.multiplier) AS actual_paid
+FROM car c
+JOIN vehicle_type vt ON c.id_vehicle_type = vt.id_vehicle_type
+JOIN register r ON c.license_plate = r.license_plate
+JOIN connect_rfid cr ON r.id_register = cr.id_verification
+JOIN toll_transaction tt ON cr.serial_number = tt.serial_number
+JOIN toll_gate tg ON tt.id_toll_gate = tg.id_toll_gate;
+
+
+8. ตรวจสอบสถานะการส่งของ (Join + WHERE)
+โจทย์: แสดงเลข Serial Number และชื่อผู้ใช้ ที่อุปกรณ์มีสถานะการส่ง (status) เป็น 'delivered' แล้วเท่านั้น
+
+SELECT cr.serial_number, u.first_name, d.status
+FROM delivery_rfid d
+JOIN connect_rfid cr ON d.id_connect = cr.id_connect
+JOIN payment_verification pv ON cr.id_verification = pv.id_verification
+JOIN payment_rfid_device prd ON pv.id_payment = prd.id_payment
+JOIN register r ON prd.id_register = r.id_register
+JOIN car c ON r.license_plate = c.license_plate
+JOIN user u ON c.id_citizen = u.id_citizen
+WHERE d.status = 'delivered';
+
+9. สรุปยอดเงินคงเหลือเฉลี่ยของผู้ใช้ (Aggregation + Subquery)
+โจทย์: แสดงชื่อผู้ใช้และยอดเงินใน Wallet เฉพาะคนที่มียอดเงินมากกว่า ค่าเฉลี่ย ของเงินในทุก Wallet รวมกัน
+
+SELECT u.first_name, w.balance
+FROM user u
+JOIN wallet w ON u.id_citizen = w.id_citizen
+WHERE w.balance > (
+    SELECT AVG(balance) 
+    FROM wallet
+);
+
+10. รายงานการใช้ทางด่วนแยกตามประเภทรถ (Double Join + Group By)
+โจทย์: อยากรู้ว่ารถแต่ละประเภท (type_name) วิ่งผ่านด่านไปแล้วทั้งหมดกี่ครั้ง และทำรายได้รวมเท่าไหร่ (คิดจาก amount ใน toll_transaction)
+
+SELECT vt.type_name, 
+       COUNT(tt.id_toll_transaction) AS total_trips, 
+       SUM(tt.amount) AS total_income
+FROM vehicle_type vt
+JOIN car c ON vt.id_vehicle_type = c.id_vehicle_type
+JOIN register r ON c.license_plate = r.license_plate
+JOIN connect_rfid cr ON r.id_register = cr.id_verification
+JOIN toll_transaction tt ON cr.serial_number = tt.serial_number
+GROUP BY vt.type_name;
+
+
+
+
+
+
+
+
